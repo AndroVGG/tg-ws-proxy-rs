@@ -1,0 +1,28 @@
+name: Auto Sync Upstream
+
+on:
+  schedule:
+    # Запуск каждый день в 03:00 по UTC (06:00 по Москве)
+    - cron: '0 3 * * *'
+  workflow_dispatch: # Добавляет кнопку для ручного запуска
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync with upstream
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/valnesfjord/tg-ws-proxy-rs.git
+          git fetch upstream
+          git merge upstream/main --no-edit
+          git push origin main
