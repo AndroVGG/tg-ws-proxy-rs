@@ -1,0 +1,56 @@
+name: Auto Sync Releases
+
+on:
+  schedule:
+    # Запуск каждый день в 04:00 по UTC
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_REPO: "valnesfjord/tg-ws-proxy-rs"
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  sync-releases:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync Releases and Assets
+        run: |
+          # Получаем список тегов всех релизов из оригинального репозитория
+          TAGS=$(gh release list -R "$UPSTREAM_REPO" --limit 100 --json tagName --jq '.[].tagName')
+
+          for TAG in $TAGS; do
+            # Проверяем, есть ли уже такой релиз в нашем репозитории
+            if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+              echo "Релиз $TAG уже существует, пропускаем."
+              continue
+            fi
+
+            echo "Копируем релиз $TAG..."
+            mkdir -p "release_assets/$TAG"
+
+            # Получаем название и описание релиза
+            TITLE=$(gh release view "$TAG" -R "$UPSTREAM_REPO" --json name --jq '.name')
+            BODY=$(gh release view "$TAG" -R "$UPSTREAM_REPO" --json body --jq '.body')
+
+            # Скачиваем все прикрепленные файлы (assets), если они есть
+            gh release download "$TAG" -R "$UPSTREAM_REPO" -D "release_assets/$TAG" || true
+
+            # Создаем релиз в нашем репозитории вместе со скачанными файлами
+            if [ -n "$(ls -A "release_assets/$TAG")" ]; then
+              gh release create "$TAG" "release_assets/$TAG"/* \
+                -R "${{ github.repository }}" \
+                --title "${TITLE:-$TAG}" \
+                --notes "$BODY"
+            else
+              gh release create "$TAG" \
+                -R "${{ github.repository }}" \
+                --title "${TITLE:-$TAG}" \
+                --notes "$BODY"
+            fi
+
+            rm -rf "release_assets/$TAG"
+          done
