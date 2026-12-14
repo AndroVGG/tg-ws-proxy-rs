@@ -12,15 +12,28 @@ use clap::Parser;
 use tg_ws_proxy_rs::check::run_check;
 use tg_ws_proxy_rs::config::{Config, default_dc_ips, default_dc_overrides};
 use tg_ws_proxy_rs::default_domains::fetch_default_domains;
+use tg_ws_proxy_rs::faketls::{FakeTlsClientHello, TLS_DIGEST_LEN};
 use tg_ws_proxy_rs::outbound::OutboundConnector;
 use tg_ws_proxy_rs::pool::WsPool;
 use tg_ws_proxy_rs::proxy::handle_client;
+use tg_ws_proxy_rs::server::RunError;
 use tg_ws_proxy_rs::ws_client::{
     TgWsStream, WsConnectResult, connect_cf_record_with_outbound, connect_cf_worker_ws_for_dc,
     connect_cf_worker_ws_for_dc_with_outbound, connect_cf_ws_for_dc,
     connect_cf_ws_for_dc_with_outbound, connect_ws, connect_ws_for_dc, connect_ws_with_outbound,
 };
 use tokio::net::{TcpListener, TcpStream};
+
+#[test]
+fn exhaustive_run_error_match_still_compiles() {
+    let _classify = |error: RunError| match error {
+        RunError::InvalidOutbound(_)
+        | RunError::InvalidPin(_)
+        | RunError::InvalidListenAddress(_) => "config",
+        RunError::Bind { addr: _, source: _ } => "bind",
+        RunError::CheckFailed => "check",
+    };
+}
 
 #[test]
 fn old_ws_client_public_signatures_still_compile() {
@@ -98,6 +111,25 @@ fn old_check_and_pool_public_signatures_still_compile() {
     let config = Config::try_parse_from(["tg-ws-proxy", "--check"]).unwrap();
     let _check = run_check(&config);
     let _pool = WsPool::new(0, Duration::from_secs(55));
+}
+
+#[tokio::test]
+async fn old_pool_warmup_still_takes_a_plain_reference() {
+    let config = Config::try_parse_from(["tg-ws-proxy", "--pool-size", "0"]).unwrap();
+    let pool = WsPool::new(0, Duration::from_secs(55));
+    let by_ref: &WsPool = &pool;
+    by_ref.warmup(&config).await;
+}
+
+#[test]
+fn old_faketls_client_hello_fields_still_compile() {
+    // A struct literal names every field: a new public field breaks it.
+    let _hello = FakeTlsClientHello {
+        random: [0; TLS_DIGEST_LEN],
+        session_id: Vec::new(),
+        cipher_suite: [0x13, 0x01],
+        hostname: None,
+    };
 }
 
 #[tokio::test]

@@ -23,7 +23,12 @@ permission to manage its own TPROXY table and policy routes.
 ## Transparent Telegram
 
 Install `ip-full` and `kmod-nft-tproxy` from the router's firmware feed. The
-mode uses the `nft` command supplied by firewall4. In LuCI, enable
+mode uses the `nft` command supplied by firewall4. Both the init script and
+the proxy prefer `/usr/libexec/ip-full` when executable, even if a BusyBox
+update changed `/sbin/ip`. You can leave the system symlink alone. On other
+installations the proxy uses `ip` from `PATH`.
+
+In LuCI, enable
 **Transparent Telegram mode**, choose the incoming LAN devices (default
 `br-lan`), then Save & Apply. Turn off the proxy inside Telegram. The service
 uses the configured listen port and shows its last route measurements in LuCI.
@@ -102,6 +107,7 @@ The LuCI/integration package owns:
 /etc/init.d/tg-ws-proxy-rs
 /etc/config/tg-ws-proxy-rs
 /etc/capabilities/tg-ws-proxy-rs.json
+/lib/upgrade/keep.d/luci-app-tg-ws-proxy-rs
 /usr/share/luci/menu.d/luci-app-tg-ws-proxy-rs.json
 /usr/share/rpcd/acl.d/luci-app-tg-ws-proxy-rs.json
 /usr/share/ucitrack/luci-app-tg-ws-proxy-rs.json
@@ -112,6 +118,13 @@ The LuCI/integration package owns:
 generation and legacy logging migration run from versioned OpenWrt installation
 hooks or `install.sh`; the procd init script only reads UCI and starts the
 process.
+
+For firmware upgrades, check `sysupgrade -l | grep tg-ws-proxy-rs` before
+flashing. The LuCI package adds the binary, init script, startup links,
+capabilities and LuCI files to the backup list. After restoring, check
+the service account and dependencies on the new firmware. You may need
+to reinstall `procd-ujail` and, for transparent mode, `ip-full` and
+`kmod-nft-tproxy`. Check the service with `/etc/init.d/tg-ws-proxy-rs status`.
 
 ## Service privileges
 

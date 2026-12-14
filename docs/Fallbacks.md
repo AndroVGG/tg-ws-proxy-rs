@@ -187,7 +187,8 @@ Certificate failures, redirects and HTTP errors do not trigger this retry.
 The option applies to `--cf-domain` and `--default-domains`, including
 `--check` and pool refills. Worker and direct Telegram connections retain
 their configured transports. Each plaintext retry exposes the same metadata
-described above. The fallback is off by default.
+described above. The fallback is off by default. On OpenWrt, select the desired mode under
+**Routing → Cloudflare transport** in LuCI and click **Save & Apply**.
 
 ### `--cf-ip` — preferred Cloudflare edges
 
@@ -448,6 +449,17 @@ Telegram client → ee FakeTLS → tg-ws-proxy-rs → WSS/TLS → kws*.web.teleg
 The proxy accepts the TLS ClientHello, validates the FakeTLS HMAC, sends a
 synthetic TLS ServerHello, unwraps TLS Application Data records, and then passes
 the recovered MTProto init into the existing WebSocket backend path.
+
+Keep the client and proxy clocks within 120 seconds of each other. The
+listener checks the signed timestamp and rejects repeated client randoms
+for up to 241 seconds. The oldest entries are evicted when the cache reaches
+`--faketls-replay-cache-size` (default 4096).
+
+By default the listener closes connections with rejected hellos.
+`--faketls-mask` instead forwards them through the outbound connector to the
+configured site's port 443. Each such connection needs an additional socket
+and two 16 KiB buffers. Choose a domain that does not point back to the
+listener.
 
 ## Outbound proxy
 

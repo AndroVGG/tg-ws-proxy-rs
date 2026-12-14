@@ -606,6 +606,13 @@ return view.extend({
 			_('Linux firewall mark for outbound TCP connections. Leave empty to disable.'), null, '0x100');
 		o.validate = validateFirewallMark;
 		o = addFlag(s, 'routing', 'default_domains', _('Use default Cloudflare domains'), null, '0');
+		o = s.taboption('routing', form.ListValue, 'cf_transport', _('Cloudflare transport'),
+			_('Plain HTTP exposes the hostname and connection metadata. The timeout fallback applies only to Cloudflare proxy domains.'));
+		o.value('tls', _('TLS'));
+		o.value('http_fallback', _('TLS with HTTP retry after timeout'));
+		o.value('http', _('HTTP for Cloudflare proxy and Worker'));
+		o.default = 'tls';
+		o.rmempty = false;
 		o = addFlag(s, 'routing', 'cf_priority', _('Prefer Cloudflare routes'),
 			_('Try Cloudflare Worker/proxy before direct Telegram WebSocket routes.'), '0');
 		o = addFlag(s, 'routing', 'cf_balance', _('Balance Cloudflare domains'),
@@ -618,6 +625,8 @@ return view.extend({
 		o = addValue(s, 'performance', 'pool_max_age', _('Pool maximum age'),
 			_('Maximum age of a pooled connection in seconds.'), 'uinteger', '55', '55');
 		o.rmempty = false;
+		o = addFlag(s, 'performance', 'pool_auto_renew', _('Keep the pool warm while idle'),
+			_('Replace pooled connections as they expire, so the first request after a pause is fast. Opens new WebSocket connections in the background about once per pool maximum age.'), '0');
 		o = addValue(s, 'performance', 'buf_kb', _('Buffer size (KiB)'), null,
 			'uinteger', '256', '256');
 		o.rmempty = false;

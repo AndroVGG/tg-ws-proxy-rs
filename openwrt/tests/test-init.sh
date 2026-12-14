@@ -77,6 +77,35 @@ logger() { EVENTS+=("logger:$*"); }
 
 # shellcheck source=/dev/null
 source "$INIT"
+
+# An upgraded BusyBox can take over /sbin/ip while ip-full is still installed.
+# shellcheck disable=SC2218,SC2317,SC2329 # The sourced prepare_transparent calls these stubs before we replace it.
+(
+    [[ "$IP_FULL" == /usr/libexec/ip-full ]]
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    TRANSPARENT_STATE="$tmp/state"
+    IP_FULL="$tmp/ip-full"
+    nft() { :; }
+    chown() { :; }
+    ip() { return 1; }
+    cat > "$IP_FULL" <<'SH'
+#!/bin/sh
+[ "$*" = "-j -N -4 rule show" ] || exit 1
+echo '[]'
+SH
+    chmod +x "$IP_FULL"
+    prepare_transparent
+    [[ -d "$TRANSPARENT_STATE" ]]
+    mv "$IP_FULL" "$tmp/disabled"
+    if prepare_transparent; then
+        printf 'FAIL: accepted BusyBox ip without ip-full\n' >&2
+        exit 1
+    fi
+    ip() { [[ "$*" == "-j -N -4 rule show" ]]; }
+    prepare_transparent
+)
+
 capabilities_available() { [[ "$TEST_BIND_CAP_AVAILABLE" == 1 ]]; }
 prepare_transparent() { EVENTS+=("prepare:transparent"); }
 
@@ -109,6 +138,7 @@ CFG[main.listen_faketls_domain]=www.google.com
 CFG[main.outbound_proxy]=socks5h://127.0.0.1:5330
 CFG[main.log_level]=trace
 CFG[main.cf_priority]=1
+CFG[main.pool_auto_renew]=1
 LISTS[main.dc_ip]=$'2:149.154.167.220\n4:149.154.167.220'
 LISTS[main.cf_domain]=$'one.example\ntwo.example'
 LISTS[main.cf_worker_domain]=$'worker-one.example\nworker-two.example'
@@ -130,6 +160,7 @@ for expected in \
     'TG_CF_WORKER_DOMAIN=worker-one.example,worker-two.example' \
     'RUST_LOG=warn,tg_ws_proxy=trace,tg_ws_proxy_rs=trace' \
     'TG_CF_PRIORITY=true' \
+    'TG_POOL_AUTO_RENEW=true' \
     'TG_CF_DOMAIN=one.example,two.example'; do
     has_env "$expected" || { printf 'FAIL: missing env %s\n' "$expected" >&2; exit 1; }
 done
@@ -257,6 +288,7 @@ CFG[main.socks_host]=not-an-ip
 LISTS[main.socks_dc]='invalid'
 start_service
 has_env 'TG_SOCKS_ENABLED=false' || { printf 'FAIL: SOCKS not disabled by default\n' >&2; exit 1; }
+has_env 'TG_POOL_AUTO_RENEW=false' || { printf 'FAIL: pool auto-renewal not off by default\n' >&2; exit 1; }
 if has_env 'TG_SOCKS_HOST=not-an-ip' || has_env 'TG_SOCKS_DC=invalid'; then
     printf 'FAIL: disabled SOCKS passed stale configuration\n' >&2; exit 1
 fi
@@ -338,5 +370,28 @@ if has_env 'TG_TRANSPARENT=true'; then
     echo 'FAIL: separate interception port selected standalone mode' >&2
     exit 1
 fi
+
+for transport in unset tls http_fallback http; do
+    EVENTS=(); ENVS=()
+    if [[ "$transport" == unset ]]; then unset 'CFG[main.cf_transport]'; else CFG[main.cf_transport]=$transport; fi
+    start_service
+    has_event 'open:tg-ws-proxy-rs.main'
+    # clap treats even an explicit false as present for conflicting flags.
+    flags=()
+    for item in "${ENVS[@]}"; do
+        case "$item" in
+            TG_CF_HTTP_FALLBACK=*|TG_CF_DISABLE_TLS=*) flags+=("$item") ;;
+        esac
+    done
+    case "$transport" in
+        unset|tls) expected='' ;;
+        http_fallback) expected='TG_CF_HTTP_FALLBACK=true' ;;
+        http) expected='TG_CF_DISABLE_TLS=true' ;;
+    esac
+    [[ "${flags[*]}" == "$expected" ]] || {
+        printf 'FAIL: cf_transport=%s produced [%s], expected [%s]\n' "$transport" "${flags[*]}" "$expected" >&2
+        exit 1
+    }
+done
 
 printf 'PASS: init/UCI mapping\n'
